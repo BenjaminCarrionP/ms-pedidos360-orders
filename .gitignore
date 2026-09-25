@@ -39,3 +39,6 @@ build/
 wallet/
 Wallet_*.zip
 *.log
+
+# Archivo vacío que crean algunas herramientas en Windows
+nul
