@@ -80,3 +80,11 @@ RabbitMQ: demuestran que la mensajería no cambia el comportamiento existente.
 `OrderMessagingTests` (5): pedido creado y cambios de estado publicados con su clave, comprobante al
 aceptar, guía al despachar, nada publicado si la transacción falla y pedido intacto con el broker caído.
 `UndeliveredMessageHandlerTests` (2): los mensajes devueltos por el broker terminan en la DLQ.
+`OrderConcurrencyTests` (1): dos aceptaciones simultáneas del mismo pedido (doble clic): una responde 200,
+la otra 409, y el stock se descuenta una sola vez.
+
+## Concurrencia
+
+Los cambios de estado y la eliminación leen el pedido con `SELECT … FOR UPDATE`
+(`OrderRepository.findByIdForUpdate`): si dos operaciones llegan a la vez, la segunda espera a que la primera
+confirme y ve el estado nuevo, así que no puede repetir la transición. Si la espera se agota, responde 409.

@@ -93,7 +93,9 @@ public class OrderService {
      */
     @Transactional
     public CustomerOrder changeStatus(Long id, OrderStatus next, String changedBy) {
-        CustomerOrder order = findById(id);
+        // Bloquea el pedido hasta el commit: dos cambios simultáneos (un doble clic, dos operadores) se
+        // ejecutan uno después del otro, y el segundo ya ve el estado que dejó el primero.
+        CustomerOrder order = findForUpdate(id);
         OrderStatus current = order.getStatus();
         if (!current.canTransitionTo(next)) {
             String allowed = current.allowedNext().isEmpty() ? "ninguno (estado final)"
@@ -120,7 +122,7 @@ public class OrderService {
     /** Solo se eliminan pedidos que no tienen stock comprometido (CREADO o CANCELADO). */
     @Transactional
     public void delete(Long id) {
-        CustomerOrder order = findById(id);
+        CustomerOrder order = findForUpdate(id);
         if (order.getStatus() != OrderStatus.CREADO && order.getStatus() != OrderStatus.CANCELADO) {
             throw new BusinessRuleException("Solo se pueden eliminar pedidos en estado CREADO o CANCELADO (actual: "
                     + order.getStatus() + ")");
@@ -141,5 +143,9 @@ public class OrderService {
                 .map(CustomerOrder::getTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new OrdersSummary(orders.size(), byStatus, amount);
+    }
+
+    private CustomerOrder findForUpdate(Long id) {
+        return repository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Pedido " + id + " no existe"));
     }
 }
