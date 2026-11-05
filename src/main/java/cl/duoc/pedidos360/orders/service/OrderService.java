@@ -5,12 +5,14 @@ import cl.duoc.pedidos360.orders.client.CatalogClient.ProductInfo;
 import cl.duoc.pedidos360.orders.client.CatalogClient.StockItem;
 import cl.duoc.pedidos360.orders.dto.CreateOrderRequest;
 import cl.duoc.pedidos360.orders.dto.OrdersSummary;
+import cl.duoc.pedidos360.orders.event.OrderChangedEvent;
 import cl.duoc.pedidos360.orders.exception.BusinessRuleException;
 import cl.duoc.pedidos360.orders.exception.NotFoundException;
 import cl.duoc.pedidos360.orders.model.CustomerOrder;
 import cl.duoc.pedidos360.orders.model.OrderItem;
 import cl.duoc.pedidos360.orders.model.OrderStatus;
 import cl.duoc.pedidos360.orders.repository.OrderRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,10 +27,16 @@ public class OrderService {
 
     private final OrderRepository repository;
     private final CatalogClient catalog;
+    private final ApplicationEventPublisher events;
 
-    public OrderService(OrderRepository repository, CatalogClient catalog) {
+    /**
+     * {@code events} es el publicador de eventos de Spring: el servicio solo anuncia "el pedido cambió";
+     * la capa de mensajería decide qué enviar a RabbitMQ y lo hace después del commit.
+     */
+    public OrderService(OrderRepository repository, CatalogClient catalog, ApplicationEventPublisher events) {
         this.repository = repository;
         this.catalog = catalog;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -71,7 +79,9 @@ public class OrderService {
             }
             order.addItem(new OrderItem(product.id(), product.name(), product.price(), quantity));
         });
-        return repository.save(order);
+        CustomerOrder saved = repository.save(order);
+        events.publishEvent(OrderChangedEvent.created(saved));
+        return saved;
     }
 
     /**
@@ -102,7 +112,9 @@ public class OrderService {
 
         order.setStatus(next);
         order.setLastChangedBy(changedBy);
-        return repository.save(order);
+        CustomerOrder saved = repository.save(order);
+        events.publishEvent(OrderChangedEvent.statusChanged(saved, current));
+        return saved;
     }
 
     /** Solo se eliminan pedidos que no tienen stock comprometido (CREADO o CANCELADO). */

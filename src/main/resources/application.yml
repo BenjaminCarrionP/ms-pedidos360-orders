@@ -1,0 +1,61 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: ms-pedidos360-orders
+
+  # Perfil por defecto: H2 en memoria (desarrollo local y pruebas).
+  # En la nube se activa el perfil "postgres" (SPRING_PROFILES_ACTIVE=postgres).
+  datasource:
+    url: jdbc:h2:mem:orders;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  # Clúster RabbitMQ: el cliente conoce los dos nodos y, si uno cae, se conecta al otro.
+  rabbitmq:
+    addresses: ${RABBITMQ_ADDRESSES:localhost:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    connection-timeout: 3s
+    publisher-confirm-type: correlated   # el broker confirma (ack/nack) cada publicación
+    publisher-returns: true              # devuelve los mensajes que no pudo enrutar a ninguna cola
+    template:
+      mandatory: true
+
+# URL interna del microservicio de catálogo (orders coordina el stock con él).
+catalog:
+  base-url: ${CATALOG_URL:http://localhost:8082}
+
+# ---------------------------------------------------------------------------------------------
+# Mensajería: todos los nombres viven aquí (MessagingProperties). Deben coincidir con los del
+# consumidor (ms-pedidos360-notifications).
+# ---------------------------------------------------------------------------------------------
+pedidos360:
+  messaging:
+    exchanges:
+      events: pedidos360.eventos            # topic: eventos de pedido
+      documents: pedidos360.documentos      # direct: solicitudes de documentos
+      dead-letter: pedidos360.dlx           # direct: destino de los mensajes no entregados
+    routing-keys:
+      order-created: pedido.creado
+      order-status-changed: pedido.estado   # se completa con el estado: pedido.estado.aceptado
+      receipt: documento.comprobante        # al ACEPTAR un pedido
+      dispatch-guide: documento.guia-despacho  # al DESPACHAR un pedido
+      undelivered: no-entregados
+    queues:
+      undelivered: pedidos360.no-entregados.dlq   # mensajes que el broker no pudo enrutar
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  health:
+    # RabbitMQ no debe marcar el servicio como caído: los pedidos funcionan aunque el broker no esté.
+    rabbit:
+      enabled: false

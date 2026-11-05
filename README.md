@@ -32,6 +32,28 @@ CREADO ──▶ ACEPTADO ──▶ EN_PREPARACION ──▶ DESPACHADO ──�
 
 Errores en JSON: 400 (validación), 404 (no existe), 409 (regla de negocio), 503 (catalog no disponible).
 
+## Mensajería (RabbitMQ)
+
+Orders es **productor**. Cuando un pedido se crea o cambia de estado, `OrderService` publica un evento de
+dominio de Spring (`OrderChangedEvent`); `OrderMessageProducer` lo envía a RabbitMQ **después del commit** y
+en otro hilo (`@TransactionalEventListener` + `@Async`):
+
+| Cuándo | Exchange | Clave | Lo consume |
+|---|---|---|---|
+| Pedido creado | `pedidos360.eventos` (topic) | `pedido.creado` | notificaciones al cliente |
+| Cambio de estado | `pedidos360.eventos` (topic) | `pedido.estado.<estado>` (ej. `pedido.estado.aceptado`) | notificaciones al cliente |
+| Pedido ACEPTADO | `pedidos360.documentos` (direct) | `documento.comprobante` | genera el comprobante |
+| Pedido DESPACHADO | `pedidos360.documentos` (direct) | `documento.guia-despacho` | genera la guía de despacho |
+
+- Los nombres están en `application.yml` (`pedidos360.messaging`, `MessagingProperties`) y los exchanges se
+  declaran en `messaging/config/RabbitMessagingConfig`. El servicio de negocio no conoce RabbitMQ.
+- **No afecta la lógica existente**: si la transacción falla no se publica nada, y si RabbitMQ no responde
+  el error queda en el log (`[NO PUBLICADO]`) y el pedido sigue igual. La salud del servicio
+  (`/actuator/health`) no depende del broker.
+- **Mensajes no entregados**: el broker confirma cada publicación (publisher confirms) y devuelve los que no
+  llegan a ninguna cola (`mandatory`); esos se registran (`[NO ENTREGADO]`) y se guardan en
+  `pedidos360.no-entregados.dlq` con el exchange y la clave originales (`UndeliveredMessageHandler`).
+
 ## Ejecutar en local
 
 Requiere JDK 21. Sin perfil usa H2 en memoria (modo PostgreSQL); necesita `catalog` en el 8082.
@@ -41,7 +63,8 @@ Requiere JDK 21. Sin perfil usa H2 en memoria (modo PostgreSQL); necesita `catal
 ```
 
 En la nube: `SPRING_PROFILES_ACTIVE=postgres` con `DB_URL`, `DB_USERNAME` y `DB_PASSWORD`
-(ver `application-postgres.properties`). `CATALOG_URL` apunta al microservicio de catálogo.
+(ver `application-postgres.yml`). `CATALOG_URL` apunta al microservicio de catálogo y
+`RABBITMQ_ADDRESSES`, `RABBITMQ_USERNAME` y `RABBITMQ_PASSWORD` al clúster RabbitMQ.
 
 ## Pruebas
 
@@ -51,4 +74,9 @@ En la nube: `SPRING_PROFILES_ACTIVE=postgres` con `DB_URL`, `DB_USERNAME` y `DB_
 
 `OrderControllerTests` (8), con `catalog` simulado: creación con total calculado, "no se puede
 despachar sin aceptar", flujo completo hasta ENTREGADO, stock insuficiente (el pedido no cambia),
-cancelación con reposición de stock, filtro por cliente, estado inválido y pedido vacío.
+cancelación con reposición de stock, filtro por cliente, estado inválido y pedido vacío. Corren sin
+RabbitMQ: demuestran que la mensajería no cambia el comportamiento existente.
+
+`OrderMessagingTests` (5): pedido creado y cambios de estado publicados con su clave, comprobante al
+aceptar, guía al despachar, nada publicado si la transacción falla y pedido intacto con el broker caído.
+`UndeliveredMessageHandlerTests` (2): los mensajes devueltos por el broker terminan en la DLQ.
