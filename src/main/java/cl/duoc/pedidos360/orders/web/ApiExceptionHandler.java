@@ -4,6 +4,7 @@ import cl.duoc.pedidos360.orders.exception.BusinessRuleException;
 import cl.duoc.pedidos360.orders.exception.DependencyUnavailableException;
 import cl.duoc.pedidos360.orders.exception.NotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -33,6 +34,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(DependencyUnavailableException.class)
     public ResponseEntity<Map<String, Object>> dependency(DependencyUnavailableException ex, HttpServletRequest req) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), req);
+    }
+
+    /** Otra operación tenía bloqueado el mismo pedido y la espera se agotó (o la base detectó un bloqueo mutuo). */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<Map<String, Object>> concurrency(ConcurrencyFailureException ex, HttpServletRequest req) {
+        return error(HttpStatus.CONFLICT, "El pedido está siendo modificado por otra operación; intenta nuevamente", req);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
