@@ -6,6 +6,8 @@ import cl.duoc.pedidos360.orders.client.CatalogClient.StockItem;
 import cl.duoc.pedidos360.orders.dto.CreateOrderRequest;
 import cl.duoc.pedidos360.orders.dto.OrdersSummary;
 import cl.duoc.pedidos360.orders.event.OrderChangedEvent;
+import cl.duoc.pedidos360.orders.event.OrderDeletedEvent;
+import cl.duoc.pedidos360.orders.event.RequestActor;
 import cl.duoc.pedidos360.orders.exception.BusinessRuleException;
 import cl.duoc.pedidos360.orders.exception.NotFoundException;
 import cl.duoc.pedidos360.orders.model.CustomerOrder;
@@ -128,6 +130,7 @@ public class OrderService {
                     + order.getStatus() + ")");
         }
         repository.delete(order);
+        events.publishEvent(OrderDeletedEvent.of(order, RequestActor.current()));
     }
 
     @Transactional(readOnly = true)

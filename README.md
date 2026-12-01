@@ -88,3 +88,24 @@ la otra 409, y el stock se descuenta una sola vez.
 Los cambios de estado y la eliminación leen el pedido con `SELECT … FOR UPDATE`
 (`OrderRepository.findByIdForUpdate`): si dos operaciones llegan a la vez, la segunda espera a que la primera
 confirme y ve el estado nuevo, así que no puede repetir la transición. Si la espera se agota, responde 409.
+
+## Streaming con Kafka (EP5)
+
+La mensajería con RabbitMQ no cambia. Además, `streaming/OrderEventProducer` escucha el **mismo** evento de dominio
+(`OrderChangedEvent`, y `OrderDeletedEvent` al eliminar) y publica el ciclo de vida del pedido en
+**`pedidos360.pedidos.eventos`** (3 particiones, 3 réplicas, retención 7 días).
+
+- **RabbitMQ**: trabajo puntual (notificar al cliente, generar un documento). Cada mensaje lo procesa un
+  consumidor y desaparece de la cola.
+- **Kafka**: historial de eventos. Varios consumer groups (reportería, auditoría) lo leen por separado, a su ritmo,
+  y lo pueden releer.
+
+| Aspecto | Cómo |
+|---|---|
+| Key | `orderId`: CREADO → ACEPTADO → … → ENTREGADO de un pedido quedan en la misma partición, en orden. |
+| Valor | DTO `OrderStreamEvent` en JSON: `eventId`, `eventType` (`PEDIDO_CREADO`, `PEDIDO_ESTADO_CAMBIADO`, `PEDIDO_ELIMINADO`), estados anterior y nuevo, total, unidades, líneas, `actor`, `occurredAt`, `schemaVersion`. **Sin el correo del cliente**: reportería y auditoría no lo necesitan. |
+| Headers | `pedidos360-event-id`, `-event-type`, `-source`, `-actor`, `-schema-version`. |
+| Confiabilidad | Se publica después del commit y en otro hilo; `acks=all` + idempotencia; con Kafka caído el pedido se guarda igual y el error queda en el log. |
+
+`OrderEventStreamingTests` (4 pruebas, Kafka embebido) verifica el contrato, el orden del ciclo de vida en una
+partición, la eliminación con el usuario y que una transición inválida no publique nada.
