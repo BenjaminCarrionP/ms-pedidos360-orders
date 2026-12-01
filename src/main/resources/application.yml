@@ -27,6 +27,25 @@ spring:
     template:
       mandatory: true
 
+  # Clúster Kafka (3 brokers). El cliente conoce los tres: si uno cae, obtiene la metadata de otro.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9093,localhost:9094}
+    client-id: ms-pedidos360-orders
+    producer:
+      # Serializadores: key String (orderId) y value JSON (ver KafkaStreamingConfig).
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all                 # el líder confirma cuando las réplicas en sincronía (min.insync.replicas=2) lo tienen
+      retries: 2147483647       # reintenta errores transitorios hasta delivery.timeout.ms
+      compression-type: lz4     # menos red y disco; lz4 es rápido y no necesita librerías nativas
+      batch-size: 16384
+      properties:
+        enable.idempotence: true            # los reintentos no duplican mensajes ni cambian el orden
+        max.in.flight.requests.per.connection: 5
+        linger.ms: 5                        # espera hasta 5 ms para enviar eventos en lote
+        delivery.timeout.ms: 30000          # tiempo total para entregar (incluye reintentos)
+        request.timeout.ms: 10000
+        max.block.ms: 5000                  # sin brokers, falla en 5 s en vez de bloquear el hilo 60 s
+
 # URL interna del microservicio de catálogo (orders coordina el stock con él).
 catalog:
   base-url: ${CATALOG_URL:http://localhost:8082}
@@ -49,6 +68,13 @@ pedidos360:
       undelivered: no-entregados
     queues:
       undelivered: pedidos360.no-entregados.dlq   # mensajes que el broker no pudo enrutar
+
+  # -------------------------------------------------------------------------------------------
+  # Streaming (Kafka): el tópico lo crea y configura ms-pedidos360-kafka-admin
+  # (3 particiones, 3 réplicas, retención 7 días). Consumidores: reporting y audit.
+  # -------------------------------------------------------------------------------------------
+  kafka:
+    orders-topic: pedidos360.pedidos.eventos
 
 management:
   endpoints:
